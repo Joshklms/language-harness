@@ -103,9 +103,14 @@ declare global {
 	}
 }
 
-const SidebarContext = createContext<{ open: boolean; toggle: () => void }>({
+/** Phone widths (below Tailwind's md): the sidebar becomes an overlay
+ *  drawer that starts closed and is never persisted. */
+const PHONE_QUERY = "(max-width: 767px)";
+
+const SidebarContext = createContext<{ open: boolean; toggle: () => void; phone: boolean }>({
 	open: false,
 	toggle: () => {},
+	phone: false,
 });
 
 export function useSidebar() {
@@ -125,6 +130,24 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [narrow, setNarrow] = useState(false);
 	const [mounted, setMounted] = useState(false);
+	const [phone, setPhone] = useState(false);
+	const pathname = usePathname();
+
+	useEffect(() => {
+		const mq = window.matchMedia(PHONE_QUERY);
+		const onChange = () => {
+			setPhone(mq.matches);
+			// Entering phone width closes the drawer; leaving it restores the saved preference.
+			setOpen(mq.matches ? false : localStorage.getItem(STORAGE_KEY) !== "0");
+		};
+		mq.addEventListener("change", onChange);
+		return () => mq.removeEventListener("change", onChange);
+	}, []);
+
+	// Phone: picking a session or starting a new one navigates, which closes the drawer.
+	useEffect(() => {
+		if (phone) setOpen(false);
+	}, [pathname, phone]);
 
 	useEffect(() => {
 		// Electron shell detection (merged chrome, 2026-09-17): keys the
@@ -148,8 +171,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		void window.lh?.getZoom?.().then(setZoomVar);
 
 		const stored = localStorage.getItem(STORAGE_KEY);
-		// Default: open (first run introduces the sidebar).
-		setOpen(stored === null ? true : stored === "1");
+		// Default: open (first run introduces the sidebar). Phones always start closed.
+		const isPhone = window.matchMedia(PHONE_QUERY).matches;
+		setPhone(isPhone);
+		setOpen(!isPhone && (stored === null ? true : stored === "1"));
 		setMounted(true);
 		return () => off?.();
 	}, []);
@@ -178,11 +203,15 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			window.lh?.expandWindow();
 			return;
 		}
+		if (phone) {
+			setOpen((v) => !v);
+			return;
+		}
 		setOpen((v) => {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow, open, phone]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -198,7 +227,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, [toggle]);
 
 	return (
-		<SidebarContext.Provider value={{ open: open && !narrow, toggle }}>
+		<SidebarContext.Provider value={{ open: open && !narrow, toggle, phone }}>
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>
@@ -418,7 +447,7 @@ const KIND_FILTER_KEY = "lh:session-kind-filter";
 function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
-	const { open, toggle } = useSidebar();
+	const { open, toggle, phone } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -821,8 +850,14 @@ function SessionsSidebar() {
 	});
 
 	return (
+		<>
+		{phone && open && <div className="fixed inset-0 z-40 bg-black/50" onClick={toggle} aria-hidden />}
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			className={cn(
+				"sidebar-motion shrink-0 overflow-hidden duration-200",
+				open ? "w-72" : "w-0",
+				phone && "fixed inset-y-0 left-0 z-50 max-w-[85vw]",
+			)}
 			aria-hidden={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
@@ -1185,6 +1220,7 @@ function SessionsSidebar() {
 					onDeleted={onFolderDeleted}
 				/>
 			</aside>
+		</>
 	);
 }
 

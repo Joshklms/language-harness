@@ -119,6 +119,8 @@ const nextConfig: NextConfig = {
 	// code (undici streams, catalog data) that breaks when bundled into routes.
 	// Names in LH_ALLOWED_HOSTS (e.g. a Tailscale https name) must also load dev
 	// scripts, or the page renders but never becomes interactive.
+	// The dev badge sits on top of buttons on a phone; build errors still show.
+	devIndicators: false,
 	allowedDevOrigins: (process.env.LH_ALLOWED_HOSTS ?? "").split(",").map((name) => name.trim()).filter(Boolean),
 	serverExternalPackages: [
 		"@earendil-works/pi-ai",

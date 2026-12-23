@@ -422,17 +422,17 @@ export function SettingsDialogBody({
 					</Hint>
 			</header>
 
-			<div className="flex min-h-0 flex-1">
-				{/* Left nav — mono labels and theme-inherited decorative icons,
+			<div className="flex min-h-0 flex-1 max-md:flex-col">
+				{/* Left nav (a swipeable row across the top on phones) — mono labels and theme-inherited decorative icons,
 					    active = bg-accent. */}
 				<nav
 					aria-label="Settings sections"
 					data-testid="settings-nav"
-					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2"
+					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2 max-md:w-full max-md:flex-row max-md:overflow-x-auto max-md:border-r-0 max-md:border-b"
 				>
 					{navSections.map((s, index) => (
 						<div key={s.id} className="shrink-0">
-							{index === SECTIONS.length && <hr className="my-2 border-border" />}
+							{index === SECTIONS.length && <hr className="my-2 border-border max-md:hidden" />}
 							<button
 								type="button"
 								data-testid={`settings-nav-${s.id}`}
@@ -445,9 +445,9 @@ export function SettingsDialogBody({
 								onClick={() => setActive(s.id)}
 							>
 								{s.icon && <s.icon aria-hidden="true" focusable="false" className="size-3.5 shrink-0" />}
-								<span className="min-w-0">{s.label}</span>
+								<span className="min-w-0 max-md:whitespace-nowrap">{s.label}</span>
 							</button>
-							{s.id === "plugins" && <hr className="my-2 border-border" />}
+							{s.id === "plugins" && <hr className="my-2 border-border max-md:hidden" />}
 						</div>
 					))}
 				</nav>
@@ -460,7 +460,7 @@ export function SettingsDialogBody({
 				    nothing may shift when the lock engages. */}
 				<div
 					ref={contentRef}
-					className="min-w-0 flex-1 overflow-y-auto"
+					className="min-h-0 min-w-0 flex-1 overflow-y-auto"
 					data-testid="settings-content"
 				>
 					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && (

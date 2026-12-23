@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http only to the PC's Tailscale address; Tailscale encrypts that traffic. -->
+<network-security-config>
+	<domain-config cleartextTrafficPermitted="true">
+		<domain>100.96.56.111</domain>
+	</domain-config>
+</network-security-config>

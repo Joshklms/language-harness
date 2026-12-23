@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon } from "lucide-react";
-import { ToolContentResponse } from "@/components/ai-elements/message";
+import { MessageResponse, ToolContentResponse } from "@/components/ai-elements/message";
+import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Button } from "@/components/ui/button";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -40,6 +41,8 @@ export interface PracticeDockProps {
 	/** The pose's arguments — only the statement is the learner's (the
 	 *  mode badge would edge toward announcing the target; dropped). */
 	input: { statement: string };
+	/** The tutor's answer to the latest submission; empty text while it is on its way. */
+	reply?: { id: string; text: string };
 	/** Collapse state, owned by the DockOverlay. */
 	expanded: boolean;
 	onExpand: () => void;
@@ -65,7 +68,7 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ viewReader, problemCallId, input, reply, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLElement>(null);
 	const [nativeThinking, setNativeThinking] = useState("");
@@ -121,6 +124,23 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 	 * while the dock is — collapsed bar included (the trace survives). */
 	useEnterSubmits(submit, rootRef);
 
+	/* A new reply scrolls to its own start (whichever box scrolls: the reading
+	 * area, or the whole dock when space is short) and stays there while it
+	 * streams, until the learner scrolls. */
+	const replyRef = useRef<HTMLDivElement>(null);
+	const followRef = useRef<string | null>(null);
+	const replyId = reply?.id;
+	useEffect(() => { followRef.current = replyId ?? null; }, [replyId, expanded]);
+	useEffect(() => {
+		const section = replyRef.current;
+		if (!section || !replyId || followRef.current !== replyId) return;
+		for (const selector of ["[data-dock-scroll-area]", "[data-dock-viewport]"]) {
+			const box = section.closest(selector);
+			if (box && box.scrollHeight > box.clientHeight) box.scrollTop += section.getBoundingClientRect().top - box.getBoundingClientRect().top;
+		}
+	}, [replyId, reply?.text, expanded]);
+	const stopFollowing = () => { followRef.current = null; };
+
 	/* ── the collapsed bar ── */
 	const bar = (
 			<button
@@ -146,11 +166,19 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 			    cards' label row — owner round, 2026-10-05) + the statement,
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
-			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
+			<div data-dock-scroll-area="" onWheel={stopFollowing} onTouchMove={stopFollowing} className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
 				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Problem</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>
+				{reply && (
+					<div ref={replyRef} data-testid="practice-reply" className="mt-3 border-t border-border/70 pt-3">
+						<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Reply</div>
+						{reply.text
+							? <div className="lh-prose text-[15px]"><MessageResponse>{reply.text}</MessageResponse></div>
+							: <Shimmer duration={1}>Thinking…</Shimmer>}
+					</div>
+				)}
 			</div>
 
 			{customInput?.editor}

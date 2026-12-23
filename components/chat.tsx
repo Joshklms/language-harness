@@ -70,7 +70,7 @@ import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, ChevronDownIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDock } from "./plugin-question-dock";
@@ -2583,6 +2583,8 @@ export function DockOverlay({
 	// again → re-open. The dead band keeps trackpad drift from chattering.
 	const expandedRef = useRef(expanded);
 	expandedRef.current = expanded;
+	// Minimized by the button: stays a bar, even at the bottom, until tapped.
+	const minimizedRef = useRef(false);
 	// Dock ownership (the fold machine, the reserve immunity, the arrival
 	// states): a pending question OR an active practice problem — either
 	// replaces the composer and owns the band.
@@ -2603,6 +2605,15 @@ export function DockOverlay({
 		: practice
 			? `practice:${pluginPractice?.snapshot.problemId ?? practice.toolCallId}`
 			: "chat";
+
+	// Minimizing applies to one card; the next one arrives normally (questions
+	// choose their own arrival state above, problems open).
+	useLayoutEffect(() => {
+		if (!minimizedRef.current) return;
+		minimizedRef.current = false;
+		if (!pendingId) setExpanded(true);
+		// fires only when the card changes
+	}, [mode]);
 
 	useLayoutEffect(() => {
 		if (!viewReader || !viewTargets) return;
@@ -2705,7 +2716,8 @@ export function DockOverlay({
 	const reserveRef = useRef(0);
 	const offer = useCallback((blockH: number) => {
 		const next = blockH + GRADIENT_H;
-		if (next <= reserveRef.current + 0.5 && pendingRef.current) return;
+		// A minimized card gives its space back: it cannot auto-reopen.
+		if (next <= reserveRef.current + 0.5 && pendingRef.current && !minimizedRef.current) return;
 		// Stamp growth at the source, including child-only field resizes, so
 		// stick-to-bottom's catch-up is not mistaken for the learner leaving.
 		if (shouldStampGeometryMute(next, reserveRef.current, pendingRef.current)) geometryAtRef.current = Date.now();
@@ -2801,10 +2813,14 @@ export function DockOverlay({
 			expandIntentRef.current = false;
 		});
 	};
-	const expandAndReveal = () => {
-		setRevealed(true); // the teach-check invitation was accepted (W5)
+	const expandProblem = () => {
+		minimizedRef.current = false;
 		setExpanded(true);
 		void suppressFoldDuringReveal();
+	};
+	const expandAndReveal = () => {
+		setRevealed(true); // the teach-check invitation was accepted (W5)
+		expandProblem();
 	};
 	const expandAndRevealRef = useRef(expandAndReveal);
 	expandAndRevealRef.current = expandAndReveal;
@@ -2860,7 +2876,7 @@ export function DockOverlay({
 				// needs the distance AND stick-to-bottom agreeing the learner
 				// left the bottom.
 				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) setExpanded(false);
-			} else if (d < EXPAND_DIST) {
+			} else if (d < EXPAND_DIST && !minimizedRef.current) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
 				if (requiresRevealRef.current && !revealedRef.current) return;
@@ -2964,6 +2980,17 @@ export function DockOverlay({
 							key={mode}
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
+							{ownsDock && !unreadablePlugin && expanded && (
+								<button
+									type="button"
+									data-testid="dock-minimize"
+									aria-label="Minimize"
+									onClick={() => { minimizedRef.current = true; setExpanded(false); }}
+									className="flex h-8 w-full cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+								>
+									<ChevronDownIcon className="size-5" />
+								</button>
+							)}
 							{pluginQuestion && pluginDraft ? (
 								<PluginQuestionDock viewReader={customViewReader} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
 							) : unreadablePlugin ? (
@@ -2995,17 +3022,14 @@ export function DockOverlay({
 									onLayout={setQuestionLayout}
 								/>
 							) : pluginPractice ? (
-								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
+								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={expandProblem} />
 							) : practice ? (
 								<PracticeDock
 									viewReader={practiceViewReader}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
 									expanded={expanded}
-									onExpand={() => {
-										setExpanded(true);
-										void suppressFoldDuringReveal();
-									}}
+									onExpand={expandProblem}
 									onSubmit={onSubmitThinking}
 									onPrepareSubmission={onPrepareThinking}
 									hasPendingInput={pendingThinkingInput}

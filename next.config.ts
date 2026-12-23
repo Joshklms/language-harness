@@ -117,6 +117,9 @@ const nextConfig: NextConfig = {
 	// Framework-free core lives in src/ (plain TS, imported by routes and CLI alike).
 	// The pi engine must stay external: its providers are runtime-loaded Node
 	// code (undici streams, catalog data) that breaks when bundled into routes.
+	// Names in LH_ALLOWED_HOSTS (e.g. a Tailscale https name) must also load dev
+	// scripts, or the page renders but never becomes interactive.
+	allowedDevOrigins: (process.env.LH_ALLOWED_HOSTS ?? "").split(",").map((name) => name.trim()).filter(Boolean),
 	serverExternalPackages: [
 		"@earendil-works/pi-ai",
 		"@earendil-works/pi-agent-core",

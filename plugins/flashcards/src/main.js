@@ -115,6 +115,17 @@ export function activate(ctx) {
       });
     } catch (error) { if (!signal.aborted) showError(message(error)); }
   }
+  async function confirmWordGeneration(signal, showError) {
+    try {
+      const preflight = await ctx.call('preflight-words');
+      if (signal.aborted) return;
+      const requestId = uuid();
+      dialog('Generate flashcards', signal, ({ root, actions, signal: ds, run, close }) => {
+        root.append(el('p', 'fc-muted', generationSummary(`${preflight.wordCount} common ${preflight.language} words you don’t know yet`, preflight.estimatedTokens)));
+        button(actions, 'Start', run(async () => { if (await mutate('start-generation', { preflightId: preflight.id, requestId }, ds)) close(); }), ds, { variant: 'default' });
+      });
+    } catch (error) { if (!signal.aborted) showError(message(error)); }
+  }
   function confirmFileGeneration(preflight, notices, signal, onStarted) {
     const requestId = uuid();
     dialog('Generate flashcards', signal, ({ root, actions, signal: ds, run, close }) => {
@@ -238,11 +249,12 @@ export function activate(ctx) {
     const canConvertFiles = typeof ctx.documents?.toMarkdown === 'function';
     fileInput.type = 'file'; fileInput.multiple = false; fileInput.hidden = true; fileInput.setAttribute('aria-label', 'Choose a file for flashcards');
     fileStatus.setAttribute('role', 'status');
-    let generationIds = [], generationButton, fileButton, filePreparing = false, cleanupMessage = null;
+    let generationIds = [], generationButton, fileButton, wordsButton, filePreparing = false, cleanupMessage = null;
     function updateGenerationButtons() {
       const busy = filePreparing || !!activeBatch(snapshot?.batch);
       generationButton?.update({ disabled: !generationIds.length || busy });
       fileButton?.update({ disabled: !canConvertFiles || busy });
+      wordsButton?.update({ disabled: busy });
     }
     const picker = widget(ctx.ui.mountKnowledgePicker(pickerSlot, { value: generationIds, onChange: ids => {
       generationIds = [...ids]; picker.update({ value: generationIds }); updateGenerationButtons();
@@ -250,6 +262,7 @@ export function activate(ctx) {
     toolbar.append(pickerSlot);
     generationButton = button(toolbar, 'Generate', () => confirmGeneration(generationIds, signal, showError), signal, { disabled: true, variant: 'default' });
     fileButton = button(toolbar, 'Generate from file…', () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : 'Update LearnHarness to generate flashcards from files.' });
+    wordsButton = button(toolbar, 'Common words', () => { error.textContent = ''; return confirmWordGeneration(signal, showError); }, signal, { title: 'Generate cards for common words you don’t know yet' });
     toolbar.append(fileInput);
     const deckPanel = el('section', 'fc-deck-panel'), deckToolbar = el('div', 'fc-deck-toolbar');
     deckPanel.setAttribute('aria-label', 'Decks');

@@ -232,12 +232,28 @@ test('native library, host placements, explicit preflight and no navigation canc
   } finally { h.dispose(); }
 });
 
+test('Common words confirms the word count, starts one generation and is disabled while it runs', async () => {
+  const h = await setup();
+  try {
+    h.overrides['preflight-words'] = async () => ({ id: 'pf-words', wordCount: 20, language: 'Spanish', estimatedTokens: 123 });
+    click(h, 'Common words'); await flush();
+    const confirmation = document.querySelector('[role=dialog]');
+    assert.equal(confirmation.querySelector('.fc-muted').textContent, '20 common Spanish words you don’t know yet (approximately 123 input tokens)');
+    assert.equal(operationCalls(h, 'start-generation').length, 0);
+    click(h, 'Start', confirmation); await flush();
+    assert.equal(operationCalls(h, 'start-generation')[0][1].preflightId, 'pf-words');
+    h.state.batch = { id: 'words', kind: 'words', status: 'running', chunks: [], added: 0, completed: 0, total: 1, failedTargetIds: [] };
+    h.state.revision++; h.notify(); await flush();
+    assert.equal(buttonNamed(h.app, 'Common words').disabled, true);
+  } finally { h.dispose(); }
+});
+
 test('deck panel groups search, Create deck, selection and tree separately from generation', async () => {
   const h = await setup();
   try {
     const toolbar = h.app.querySelector('.fc-toolbar'), panel = h.app.querySelector('section.fc-deck-panel');
     assert.ok(panel);
-    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent).sort(), ['Pick nodes', 'Generate', fileButtonLabel].sort());
+    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent).sort(), ['Pick nodes', 'Generate', fileButtonLabel, 'Common words'].sort());
     assert.equal(toolbar.querySelector('input[type=search]'), null);
     const deckToolbar = panel.querySelector('.fc-deck-toolbar'); assert.ok(deckToolbar);
     assert.equal(deckToolbar.querySelector('input[type=search]'), h.app.querySelector('input[type=search]'));

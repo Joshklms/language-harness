@@ -5,6 +5,7 @@ const { openStore } = require('./store.cjs');
 const scheduler = require('./scheduler.cjs');
 const { statistics } = require('./statistics.cjs');
 const fileGeneration = require('./file-generation.cjs');
+const commonWords = require('./common-words.cjs');
 
 const { graphInstructions: instructions, graphPromptFor: promptFor } = require('./generation-prompts.cjs');
 const resultSchema = {
@@ -172,6 +173,14 @@ function activate(ctx) {
               seen.add(card.question.trim()); p.cues.push({ id: randomUUID(), question: card.question, answer: card.answer, latestRating: null }); p.version++; added++;
             }
           }
+        } else if (b.kind === 'words') {
+          const { sourceId, targetLanguage } = task.input;
+          let destination = s.decks.find(d => d.sourceId === sourceId);
+          if (!destination) { destination = { id: randomUUID(), name: 'Common words', sourceId, newLimit: 20, propositionIds: [] }; s.decks.push(destination); }
+          for (const row of task.result.words) {
+            const p = { id: `manual:${randomUUID()}`, origin: 'manual', sourceId, name: row.word.trim(), statement: '', cues: commonWords.cardsFor(row, targetLanguage).map(card => ({ id: randomUUID(), ...card, latestRating: null })), schedule: scheduler.createSchedule(), firstReviewedAt: null, learningCueId: null, version: 0 };
+            s.propositions[p.id] = p; destination.propositionIds.push(p.id); added += p.cues.length;
+          }
         } else for (const row of task.result.propositions) {
           const source = task.input.sources.find(x => x.propositionId === row.propositionId);
           let p = s.propositions[row.propositionId];
@@ -222,6 +231,7 @@ function activate(ctx) {
   }
   ctx.cleanup(ctx.workers.register({ id: 'generate-cues-v1', instructions, resultSchema, validateResult }));
   ctx.cleanup(ctx.workers.register({ id: 'generate-file-facts-v1', instructions: fileGeneration.instructions, resultSchema: fileGeneration.resultSchema, validateResult: fileGeneration.validateResult }));
+  ctx.cleanup(ctx.workers.register({ id: 'generate-common-words-v1', instructions: commonWords.instructions, resultSchema: commonWords.resultSchema, validateResult: commonWords.validateResult }));
   reconcile();
 
   async function resolveModel(settings) {
@@ -374,6 +384,14 @@ function activate(ctx) {
     for (const [key, value] of preflights) if (Date.now() - value.createdAt > 600000) preflights.delete(key);
     return { id, chunkCount: plans.length, propositionCount: new Set(propositionIds).size, estimatedTokens: plans.reduce((n, p) => n + p.tokens, 0), modelLabel: resolved.entry.name };
   });
+  register('preflight-words', async () => {
+    if (activeBatch(store.get())) fail('A generation batch is already active.');
+    const resolved = await resolveModel(store.get().settings);
+    const state = store.get(), plan = commonWords.prepare(ctx.learning, state), id = randomUUID();
+    preflights.set(id, { kind: 'words', revision: state.revision, settingsHash: fingerprint(state.settings), model: resolved.spec, plans: [plan], createdAt: Date.now() });
+    for (const [key, value] of preflights) if (Date.now() - value.createdAt > 600000) preflights.delete(key);
+    return { id, wordCount: commonWords.WORD_COUNT, language: plan.input.targetLanguage, estimatedTokens: plan.tokens, modelLabel: resolved.entry.name };
+  });
   function rememberFilePlan(file, resolved, state, source, ranges, retryOf) {
     const plans = fileGeneration.prepareFileChunks({ name: file.name, markdown: file.markdown, chunkBudget: state.settings.chunkBudget, ...(ranges ? { ranges } : {}) });
     const id = randomUUID(), sourceId = source?.id ?? randomUUID(), deckId = source?.deckId ?? randomUUID();
@@ -425,7 +443,7 @@ function activate(ctx) {
       const checked = fileGeneration.validateFileInput(plan.file);
       if (checked.fingerprint !== plan.file.fingerprint) fail('The file changed. Run preflight again.');
       if (plan.retryOf) fileSource(store.get(), plan.sourceId);
-    } else {
+    } else if (plan.kind === 'graph') {
       const live = new Set(graphNow().propositions.map(n => n.id));
       if (plan.plans.some(p => p.input.targets.some(id => !live.has(id)))) fail('Selected knowledge changed. Run preflight again.');
     }
@@ -444,7 +462,7 @@ function activate(ctx) {
         }
         s.batches.push({ id: batchId, kind: plan.kind ?? 'graph', requestId, preflightId, status: 'running', cancelRequested: false, createdAt: Date.now(),
           ...(plan.kind === 'file' ? { sourceId: plan.sourceId, deckId: plan.deckId, name: plan.file.name } : {}),
-          chunks: plan.plans.map(p => ({ id: randomUUID(), requestId: randomUUID(), ...(plan.kind === 'file' ? { start: p.start, end: p.end } : { targetIds: p.input.targets }), status: 'pending', taskId: null, added: 0 })) });
+          chunks: plan.plans.map(p => ({ id: randomUUID(), requestId: randomUUID(), ...(plan.kind === 'file' ? { start: p.start, end: p.end } : plan.kind === 'graph' ? { targetIds: p.input.targets } : {}), status: 'pending', taskId: null, added: 0 })) });
       }, 'batch-changed');
     } catch (error) { if (newSource && !Object.hasOwn(store.get().fileSources ?? {}, plan.sourceId)) store.removeSource(plan.sourceId); throw error; }
     preflights.delete(preflightId);
@@ -457,7 +475,7 @@ function activate(ctx) {
           if (store.get().batches.find(b => b.id === batchId).cancelRequested) return;
           const p = plan.plans[index];
           // Leave output sizing and context fit to native Pi/provider handling.
-          const task = ctx.workers.start(plan.kind === 'file' ? 'generate-file-facts-v1' : 'generate-cues-v1', { requestId: chunk.requestId, input: plan.kind === 'file' ? { ...p.input, sourceId: plan.sourceId } : p.input, prompt: p.prompt, model: plan.model, purpose: 'user', options: { timeoutMs: 120000, maxRetries: 0 } });
+          const task = ctx.workers.start({ file: 'generate-file-facts-v1', words: 'generate-common-words-v1', graph: 'generate-cues-v1' }[plan.kind], { requestId: chunk.requestId, input: plan.kind === 'file' ? { ...p.input, sourceId: plan.sourceId } : p.input, prompt: p.prompt, model: plan.model, purpose: 'user', options: { timeoutMs: 120000, maxRetries: 0 } });
           change(s => { const c = s.batches.find(b => b.id === batchId).chunks.find(c => c.id === chunk.id); c.taskId = task.id; c.status = 'queued'; }, 'batch-changed');
           watch(batchId, chunk.id, task.id);
         } catch (error) {

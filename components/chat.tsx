@@ -1115,6 +1115,17 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
+	// Shown in the transcript and in the problem box, which covers it.
+	const turnError = error && (
+		<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+			<span>Something went wrong: {error.message}</span>
+			{retryable && (
+				<Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>
+					Retry
+				</Button>
+			)}
+		</div>
+	);
 	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
 	const pendingTextTarget = textTarget();
 	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
@@ -2028,16 +2039,7 @@ export function Chat({
 								<PendingTurnIndicator evaluating={evaluating} />
 							)}
 							{openingError && <p role="alert" className="text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
-							{error && (
-								<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-									<span>Something went wrong: {error.message}</span>
-									{retryable && (
-										<Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>
-											Retry
-										</Button>
-									)}
-								</div>
-							)}
+							{turnError}
 						</div>
 
 						{/* The dock's reserved tail (DockOverlay reports its height):
@@ -2081,6 +2083,7 @@ export function Chat({
 					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
 					workingRef={workingRef}
 					practice={activeProblem}
+					practiceError={turnError}
 					practiceReply={activeProblem ? problemReply(messages, { toolCallId: activeProblem.toolCallId, problemId: activeProblem.pluginProblem?.problemId }, busy) : undefined}
 					pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
 						snapshot: activeProblem.pluginProblem, occurrence: activeProblemOccurrence, chatId, draft: pluginProblemDraft(activeProblem.pluginProblem),
@@ -2411,7 +2414,7 @@ export function DockOverlay({
 	initialQuestionDraft,
 	onSaveQuestionDraft,
 	workingRef,
-	practice, practiceReply, pluginPractice,
+	practice, practiceReply, practiceError, pluginPractice,
 	compactionRunning,
 	onSubmitThinking,
 	requiresReveal,
@@ -2468,6 +2471,7 @@ export function DockOverlay({
 	 *  question (the composer is replaced); null in teaching sessions. */
 	practice: { toolCallId: string; input: unknown } | null;
 	practiceReply?: { id: string; text: string };
+	practiceError?: React.ReactNode;
 	pluginPractice?: Omit<PluginProblemDockProps, "expanded" | "onExpand">;
 	/** (commit, text) — the practice dock's two submit lanes. */
 	onSubmitThinking: (text: string) => void;
@@ -3024,13 +3028,14 @@ export function DockOverlay({
 									onLayout={setQuestionLayout}
 								/>
 							) : pluginPractice ? (
-								<PluginProblemDock {...pluginPractice} reply={practiceReply} viewReader={customViewReader} expanded={expanded} onExpand={expandProblem} />
+								<PluginProblemDock {...pluginPractice} reply={practiceReply} error={practiceError} viewReader={customViewReader} expanded={expanded} onExpand={expandProblem} />
 							) : practice ? (
 								<PracticeDock
 									viewReader={practiceViewReader}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
 									reply={practiceReply}
+									error={practiceError}
 									expanded={expanded}
 									onExpand={expandProblem}
 									onSubmit={onSubmitThinking}

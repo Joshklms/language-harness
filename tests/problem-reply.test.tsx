@@ -24,3 +24,8 @@ it("the reply renders between the problem and the answer field", () => {
 	const html = renderWithInteractionLayers(<PracticeDock problemCallId="p1" input={{ statement: "Statement" }} reply={{ id: "u2", text: "Tutor says right" }} expanded onExpand={() => {}} onSubmit={() => {}} />);
 	assert.ok(html.indexOf("Statement") < html.indexOf("Tutor says right") && html.indexOf("Tutor says right") < html.indexOf("YOUR THINKING"));
 });
+
+it("a failed turn's message shows in the box, by the answer field", () => {
+	const html = renderWithInteractionLayers(<PracticeDock problemCallId="p1" input={{ statement: "Statement" }} error={<p>Something went wrong</p>} expanded onExpand={() => {}} onSubmit={() => {}} />);
+	assert.ok(html.indexOf("Statement") < html.indexOf("Something went wrong") && html.indexOf("Something went wrong") < html.indexOf("YOUR THINKING"));
+});

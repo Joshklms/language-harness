@@ -43,6 +43,8 @@ export interface PracticeDockProps {
 	input: { statement: string };
 	/** The tutor's answer to the latest submission; empty text while it is on its way. */
 	reply?: { id: string; text: string };
+	/** A failed turn's message, pinned above the field. */
+	error?: ReactNode;
 	/** Collapse state, owned by the DockOverlay. */
 	expanded: boolean;
 	onExpand: () => void;
@@ -68,7 +70,7 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, reply, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ viewReader, problemCallId, input, reply, error, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLElement>(null);
 	const [nativeThinking, setNativeThinking] = useState("");
@@ -180,6 +182,8 @@ export function PracticeDock({ viewReader, problemCallId, input, reply, expanded
 					</div>
 				)}
 			</div>
+
+			{error && <div className="px-4 pb-1">{error}</div>}
 
 			{customInput?.editor}
 

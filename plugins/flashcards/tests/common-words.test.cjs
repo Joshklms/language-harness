@@ -22,7 +22,8 @@ function harness(t, { settings = { language }, sessions = [] } = {}) {
       start(workerId, options) { const task = { id: `t${tasks.length}`, workerId, requestId: options.requestId, input: options.input, prompt: options.prompt, status: 'running' }; tasks.push(task); return task; } } });
   t.after(() => { controller.abort(); fs.rmSync(directory, { recursive: true, force: true }); });
   const call = async (name, input) => handlers.get(name)(input);
-  return { call, state: () => handlers.get('get-state')(), async generate(result, requestId) {
+  const settle = async (status, result) => { const task = tasks.at(-1); if (result) definitions.get(task.workerId).validateResult(result, task); Object.assign(task, { status, result }); waiting.get(task.id)(); await flush(); };
+  return { call, tasks, state: () => handlers.get('get-state')(), async collect() { await call('collect-mistakes'); await flush(); }, settle, async generate(result, requestId) {
     const plan = await call('preflight-words');
     await call('start-generation', { preflightId: plan.id, requestId }); await flush();
     const task = tasks.at(-1); definitions.get(task.workerId).validateResult(result, task);
@@ -83,4 +84,32 @@ test('validation rejects wrong counts, words already carded, repeats and ambiguo
   assert.throws(() => validateResult(change({ word: 'UNO0' }), context), /repeated/);
   assert.throws(() => validateResult(change({ meaning: 'uno meaning 0' }), context), /share the meaning/);
   assert.throws(() => validateResult(change({ example: ' ' }), context), /nonblank example/);
+});
+
+const practice = (id, answer, outcome, extra = {}) => [
+  { role: 'assistant', content: [{ type: 'toolCall', id: `p-${id}`, name: 'problem', arguments: { statement: `Statement ${id}` } }] }, { role: 'toolResult', toolCallId: `p-${id}`, toolName: 'problem', content: [] },
+  { role: 'custom', customType: 'practice-thinking', content: answer },
+  { role: 'assistant', content: [{ type: 'toolCall', id: `c-${id}`, name: 'conclude', arguments: { outcome, rung: null, missClass: null, verdict: `Verdict ${id}`, ...extra } }] }, { role: 'toolResult', toolCallId: `c-${id}`, toolName: 'conclude', content: [] },
+];
+const missed = word => ({ words: [{ word, meaning: `${word} meaning`, example: `Uso ${word}.`, translation: 'I use it.' }] });
+
+test('missed practice problems become a "My mistakes" deck once, and clean ones are never sent', async t => {
+  const session = { id: 's', updatedAt: '1', language, messages: [...practice('good', 'La cama', 'solved'), ...practice('hinted', 'El chek', 'solvedWithHints', { rung: 'R4' }), ...practice('closed', 'Nada', 'dismissed')] };
+  const h = harness(t, { sessions: [session] });
+  await h.collect();
+  assert.equal(h.tasks.length, 1); assert.deepEqual(h.tasks[0].input.problemIds, ['s:c-hinted']);
+  assert.match(h.tasks[0].input.transcript, /El chek[^]*Verdict hinted/); assert.doesNotMatch(h.tasks[0].input.transcript, /La cama|Nada/);
+  await h.settle('succeeded', missed('la cuenta'));
+  assert.deepEqual(h.state().decks.map(d => [d.name, d.propositionIds.length]), [['My mistakes', 1]]);
+  await h.collect(); assert.equal(h.tasks.length, 1, 'a processed problem is not sent again');
+  session.messages.push(...practice('later', 'La paragua', 'surrendered')); session.updatedAt = '2';
+  await h.collect(); assert.deepEqual(h.tasks[1].input.problemIds, ['s:c-later']); assert.deepEqual(h.tasks[1].input.existingWords, ['la cuenta']);
+  await h.settle('succeeded', { words: [] }); await h.collect();
+  assert.equal(h.tasks.length, 2, 'no words is a finished result'); assert.equal(h.state().decks[0].propositionIds.length, 1);
+});
+
+test('a failing mistakes request stops after three attempts', async t => {
+  const h = harness(t, { sessions: [{ id: 's', updatedAt: '1', language, messages: practice('a', 'El chek', 'movedOn') }] });
+  for (let i = 0; i < 5; i++) { await h.collect(); if (h.tasks.at(-1).status === 'running') await h.settle('failed'); }
+  assert.equal(h.tasks.length, 3); assert.deepEqual(h.state().decks, []);
 });

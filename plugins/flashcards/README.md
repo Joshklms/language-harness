@@ -80,6 +80,10 @@ Only the converted Markdown is retained under plugin data for retry and repeat-f
 
 **Common words** adds 20 common words you don't know yet, in the language you are learning, to a "Common words" deck. The model starts from the most frequent words and skips words already on your cards or used correctly in your chats; it reads the newest 40,000 characters of chats in that language. Each word gets two cues sharing one schedule: base language → word, and word with an example sentence → base language. After that they behave like handwritten cards.
 
+### My mistakes
+
+Words missed in practice become cards without a click. Every two minutes the backend looks for finished practice problems that were missed or needed hints, and asks the model which words the learner got wrong. They join a "My mistakes" deck with the same two cues as Common words; words already on those decks are skipped. Each problem is sent once, or up to three times if generation fails. Dismissed problems and ones solved without hints cost nothing.
+
 ### Spaced-repetition overview
 
 Below the deck panel, the library-wide dashboard shows new/learning/review/relearning proposition counts, current due dates (overdue, today and the next seven study days), and fourteen study days of scheduled-review activity. Shared propositions count once; archived propositions and groups without active cues are excluded from the current-state and due charts. The due chart shows existing next due dates, not a prediction of future repetitions. Activity counts recorded ratings, including historical reviews of cards later archived or deleted, rather than unique propositions. Search and selection do not filter the overview. The overview shares the rating palette: New blue, Learning amber, Review green, Relearning red. Due bars use red for overdue, amber for today and blue for future days; activity bars are green. Only the due chart's second-line dates are dimmed, leaving weekdays and activity dates unchanged.

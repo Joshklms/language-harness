@@ -9,8 +9,8 @@ export PATH="$(cygpath "$JAVA_HOME")/bin:$PATH"
 T="$SDK/build-tools/36.0.0"; JAR="$SDK/platforms/android-35/android.jar"
 rm -rf build; mkdir -p build/classes
 "$T/aapt2.exe" compile --dir res -o build/res.zip
-"$T/aapt2.exe" link build/res.zip -I "$JAR" --manifest AndroidManifest.xml -o build/unsigned.apk
-javac -Xlint:-options -source 11 -target 11 -classpath "$JAR" -d build/classes src/language/harness/*.java
+"$T/aapt2.exe" link build/res.zip -I "$JAR" --manifest AndroidManifest.xml --java build/gen -o build/unsigned.apk
+javac -Xlint:-options -source 11 -target 11 -classpath "$JAR" -d build/classes src/language/harness/*.java build/gen/language/harness/R.java
 java -cp "$T/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$JAR" --output build build/classes/language/harness/*.class
 jar -uf build/unsigned.apk -C build classes.dex
 "$T/zipalign.exe" -f 4 build/unsigned.apk build/language.apk

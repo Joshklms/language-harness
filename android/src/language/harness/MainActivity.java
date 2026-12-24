@@ -1,10 +1,12 @@
 package language.harness;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -17,7 +19,8 @@ import android.webkit.WebViewClient;
 /** Full-screen window onto the harness running on the PC, over Tailscale. */
 public class MainActivity extends Activity {
 	// shortcut: fixed address, also listed in res/xml/network.xml; add a setting if the PC's Tailscale IP ever changes
-	private static final String HOME = "http://100.96.56.111:3000/";
+	static final String REVIEW = "review";
+	static final String HOME = "http://100.96.56.111:3000/";
 	private static final int DARK = Color.rgb(0x14, 0x14, 0x14);
 	private static final String OFFLINE = "<meta name=viewport content='width=device-width'><body style='background:#141414;color:#ddd;font:17px sans-serif;"
 		+ "display:flex;flex-direction:column;justify-content:center;align-items:center;height:90vh;text-align:center;padding:24px'>"
@@ -68,7 +71,20 @@ public class MainActivity extends Activity {
 			}
 		});
 		setContentView(web);
-		if (state == null || web.restoreState(state) == null) web.loadUrl(HOME);
+		if (state == null || web.restoreState(state) == null) web.loadUrl(start(getIntent()));
+		ReminderReceiver.schedule(this);
+		if (state == null && Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2);
+	}
+
+	/** The reminder opens the flashcards; the app icon opens home. */
+	private static String start(Intent intent) {
+		return intent.getBooleanExtra(REVIEW, false) ? HOME + "plugins/flashcards/library" : HOME;
+	}
+
+	@Override
+	protected void onNewIntent(Intent intent) {
+		super.onNewIntent(intent);
+		if (intent.getBooleanExtra(REVIEW, false)) web.loadUrl(start(intent));
 	}
 
 	private void open(Intent intent) {
